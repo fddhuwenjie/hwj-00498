@@ -81,9 +81,11 @@ function renderActionButton(d) {
     case 'pending_material':
       return `<button class="btn btn-sm btn-primary" onclick="updateDecoctionStatus(${d.id}, 'pending_decoction')">配药完成</button>`;
     case 'pending_decoction':
-      return `<button class="btn btn-sm btn-primary" onclick="updateDecoctionStatus(${d.id}, 'boiling')">开始煎煮</button>`;
+      return `<button class="btn btn-sm" onclick="updateDecoctionStatus(${d.id}, 'pending_material')">退回配药</button>
+              <button class="btn btn-sm btn-primary" onclick="updateDecoctionStatus(${d.id}, 'boiling')">开始煎煮</button>`;
     case 'boiling':
-      return `<button class="btn btn-sm btn-primary" onclick="updateDecoctionStatus(${d.id}, 'completed')">完成煎煮</button>`;
+      return `<button class="btn btn-sm" onclick="updateDecoctionStatus(${d.id}, 'pending_material')">退回配药</button>
+              <button class="btn btn-sm btn-primary" onclick="updateDecoctionStatus(${d.id}, 'completed')">完成煎煮</button>`;
     case 'completed':
       return `<button class="btn btn-sm btn-primary" onclick="updateDecoctionStatus(${d.id}, 'picked')">已领取</button>`;
     case 'picked':
@@ -96,38 +98,112 @@ function renderActionButton(d) {
 async function viewDecoctionDetail(id) {
   try {
     const decoction = await API.getDecoction(id);
+    const dispensing = decoction.dispensing || [];
+    const activeDispensing = dispensing.filter(d => d.rollback_flag === 0);
+    const rolledBackDispensing = dispensing.filter(d => d.rollback_flag === 1);
+
+    const stockWarnings = decoction.herbs.filter(h => (h.current_stock || 0) < h.dose);
     
     const content = `
       <div class="modal-header">
         <h3>煎煮详情 #${decoction.id}</h3>
         <span class="modal-close" onclick="closeModal()">&times;</span>
       </div>
-      <div class="modal-body">
+      <div class="modal-body" style="max-height:78vh;overflow-y:auto;">
         <div class="prescription-detail-section">
           <h4>基本信息</h4>
-          <div class="prescription-detail-row"><span class="label">患者:</span><span class="value">${decoction.patient_name}</span></div>
-          <div class="prescription-detail-row"><span class="label">方剂:</span><span class="value">${decoction.formula_name || '自拟方'}</span></div>
+          <div class="form-row">
+            <div class="prescription-detail-row"><span class="label">患者:</span><span class="value">${decoction.patient_name}</span></div>
+            <div class="prescription-detail-row"><span class="label">方剂:</span><span class="value">${decoction.formula_name || '自拟方'}</span></div>
+          </div>
           <div class="prescription-detail-row"><span class="label">诊断:</span><span class="value">${decoction.diagnosis || '-'}</span></div>
           <div class="prescription-detail-row"><span class="label">状态:</span><span class="value"><span class="status-badge ${getStatusClass(decoction.status)}">${getStatusText(decoction.status)}</span></span></div>
         </div>
+
+        ${stockWarnings.length > 0 && decoction.status === 'pending_material' ? `
+        <div class="prescription-detail-section" style="background:#ffebee;border-radius:8px;padding:16px;border-left:4px solid #f44336;">
+          <h4 style="color:#c62828;">⚠️ 库存预警（配药将失败）</h4>
+          <table class="data-table" style="margin-top:8px;">
+            <thead><tr><th>药材</th><th>需要</th><th>可用</th><th>缺口</th></tr></thead>
+            <tbody>
+              ${stockWarnings.map(h => {
+                const need = h.dose;
+                const have = h.current_stock || 0;
+                const gap = Math.max(0, need - have);
+                return `<tr>
+                  <td><strong>${h.herb_name}</strong></td>
+                  <td>${need}g</td>
+                  <td style="color:#f44336;">${have}g</td>
+                  <td style="color:#f44336;font-weight:600;">-${gap}g</td>
+                </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+        ` : ''}
+
         <div class="prescription-detail-section">
           <h4>处方药材</h4>
           <table class="data-table" style="margin-top:8px;">
             <thead>
-              <tr><th>药材</th><th>剂量</th><th>单价</th><th>小计</th></tr>
+              <tr><th>药材</th><th>剂量</th><th>当前库存</th><th>单价</th><th>小计</th></tr>
             </thead>
             <tbody>
-              ${decoction.herbs.map(h => `
-                <tr>
+              ${decoction.herbs.map(h => {
+                const enough = (h.current_stock || 0) >= h.dose;
+                return `<tr>
                   <td>${h.herb_name}</td>
                   <td>${h.dose}g</td>
+                  <td style="${!enough ? 'color:#f44336;font-weight:500;' : ''}">${h.current_stock || 0}g</td>
                   <td>¥${h.price}/g</td>
                   <td>¥${(h.dose * h.price).toFixed(2)}</td>
-                </tr>
-              `).join('')}
+                </tr>`;
+              }).join('')}
             </tbody>
           </table>
         </div>
+
+        ${activeDispensing.length > 0 ? `
+        <div class="prescription-detail-section" style="background:#e8f5e9;border-radius:8px;padding:16px;border-left:4px solid #4caf50;">
+          <h4 style="color:#2e7d32;">✅ 配药批次明细（FEFO近效期先出）</h4>
+          <table class="data-table" style="margin-top:8px;">
+            <thead>
+              <tr><th>药材</th><th>批号</th><th>扣减克数</th><th>单价</th><th>操作人</th><th>操作时间</th></tr>
+            </thead>
+            <tbody>
+              ${activeDispensing.map(pd => `<tr>
+                <td>${pd.herb_name}</td>
+                <td><code>${pd.batch_no}</code></td>
+                <td>${pd.deducted_grams}g</td>
+                <td>¥${pd.unit_price}/g</td>
+                <td>${pd.operator || '-'}</td>
+                <td>${formatDateTime(pd.operated_at)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        ` : ''}
+
+        ${rolledBackDispensing.length > 0 ? `
+        <div class="prescription-detail-section" style="background:#fff3e0;border-radius:8px;padding:16px;border-left:4px solid #ff9800;">
+          <h4 style="color:#e65100;">🔄 已回滚配药记录</h4>
+          <table class="data-table" style="margin-top:8px;">
+            <thead>
+              <tr><th>药材</th><th>批号</th><th>原扣减克数</th><th>回滚操作人</th><th>回滚时间</th></tr>
+            </thead>
+            <tbody>
+              ${rolledBackDispensing.map(pd => `<tr>
+                <td>${pd.herb_name}</td>
+                <td><code>${pd.batch_no}</code></td>
+                <td>${pd.deducted_grams}g</td>
+                <td>${pd.rollback_operator || '-'}</td>
+                <td>${formatDateTime(pd.rollback_at)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        ` : ''}
+
         <div class="prescription-detail-section">
           <h4>煎煮参数</h4>
           <div class="form-row-3">
@@ -135,16 +211,22 @@ async function viewDecoctionDetail(id) {
             <div class="prescription-detail-row"><span class="label">一煎时间:</span><span class="value">${decoction.first_boil_time || 30}分钟</span></div>
             <div class="prescription-detail-row"><span class="label">二煎时间:</span><span class="value">${decoction.second_boil_time || 20}分钟</span></div>
           </div>
-          <div class="prescription-detail-row"><span class="label">火候:</span><span class="value">${decoction.heat_level === 'low' ? '小火' : decoction.heat_level === 'high' ? '大火' : '中火'}</span></div>
-          <div class="prescription-detail-row"><span class="label">出液量:</span><span class="value">${decoction.output_volume ? decoction.output_volume + 'ml' : '-'}</span></div>
+          <div class="form-row">
+            <div class="prescription-detail-row"><span class="label">火候:</span><span class="value">${decoction.heat_level === 'low' ? '小火' : decoction.heat_level === 'high' ? '大火' : '中火'}</span></div>
+            <div class="prescription-detail-row"><span class="label">出液量:</span><span class="value">${decoction.output_volume ? decoction.output_volume + 'ml' : '-'}</span></div>
+          </div>
           <div class="prescription-detail-row"><span class="label">操作人:</span><span class="value">${decoction.operator || '-'}</span></div>
         </div>
+
         <div class="prescription-detail-section">
           <h4>时间记录</h4>
-          <div class="prescription-detail-row"><span class="label">创建时间:</span><span class="value">${formatDateTime(decoction.created_at)}</span></div>
-          <div class="prescription-detail-row"><span class="label">开始时间:</span><span class="value">${formatDateTime(decoction.start_time)}</span></div>
+          <div class="form-row">
+            <div class="prescription-detail-row"><span class="label">创建时间:</span><span class="value">${formatDateTime(decoction.created_at)}</span></div>
+            <div class="prescription-detail-row"><span class="label">开始时间:</span><span class="value">${formatDateTime(decoction.start_time)}</span></div>
+          </div>
           <div class="prescription-detail-row"><span class="label">完成时间:</span><span class="value">${formatDateTime(decoction.finish_time)}</span></div>
         </div>
+
         ${decoction.notes ? `
         <div class="prescription-detail-section">
           <h4>备注</h4>
@@ -155,7 +237,7 @@ async function viewDecoctionDetail(id) {
         <button class="btn" onclick="closeModal()">关闭</button>
         ${decoction.status !== 'picked' ? `
           <button class="btn" onclick="closeModal(); editDecoction(${decoction.id})">编辑</button>
-          ${renderActionButton(decoction).replace('onclick="', 'onclick="closeModal(); ')}
+          ${renderActionButton(decoction).replace(/onclick="/g, 'onclick="closeModal(); ')}
         ` : ''}
       </div>
     `;
@@ -163,20 +245,63 @@ async function viewDecoctionDetail(id) {
     openModal(content);
   } catch (error) {
     showToast('加载详情失败', 'error');
+    console.error(error);
   }
 }
 
 async function updateDecoctionStatus(id, status) {
-  const operator = prompt('请输入操作人姓名:', '');
-  if (operator === null) return;
+  let operator = null;
+  
+  if (status !== 'pending_material') {
+    operator = prompt('请输入操作人姓名:', '');
+    if (operator === null) return;
+    if (!operator.trim()) {
+      showToast('请输入操作人姓名', 'warning');
+      return;
+    }
+  } else {
+    if (!confirm('确定要退回待配药状态吗？库存将自动回滚。')) return;
+    operator = prompt('请输入退回操作人姓名:', '');
+    if (operator === null) return;
+  }
   
   try {
-    await API.updateDecoctionStatus(id, { status, operator });
-    showToast('状态更新成功', 'success');
+    const result = await API.updateDecoctionStatus(id, { status, operator: operator.trim() });
+    
+    let msg = '状态更新成功';
+    if (result.message) {
+      msg = result.message;
+    }
+    if (result.dispensing_summary) {
+      const detail = result.dispensing_summary.map(s => 
+        `${s.herb_name}: ${s.batches.map(b => `${b.batch_no}(${b.deducted}g)`).join(' + ')}`
+      ).join('; ');
+      showToast(msg + '\n' + detail, 'success');
+    } else {
+      showToast(msg, 'success');
+    }
+    
+    closeModal();
     loadDecoctions();
     if (currentPage === 'dashboard') loadDashboard();
   } catch (error) {
-    showToast('更新失败', 'error');
+    if (error.message && error.message.includes('库存不足')) {
+      try {
+        const resp = JSON.parse(error.message.replace(/^[^{]*/, '').match(/\{.*\}/)?.[0] || '{}');
+        if (resp.shortage_details) {
+          const detail = resp.shortage_details.map(s => 
+            `${s.herb_name}: 需要${s.required}g，仅有${s.available}g，缺口${s.shortage}g`
+          ).join('\n');
+          alert('库存不足，无法完成配药：\n\n' + detail);
+        } else {
+          showToast(error.message, 'error');
+        }
+      } catch (e) {
+        showToast(error.message || '库存不足', 'error');
+      }
+    } else {
+      showToast(error.message || '更新失败', 'error');
+    }
   }
 }
 

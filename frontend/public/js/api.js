@@ -32,6 +32,15 @@ const API = {
   updateHerb: (id, data) => apiRequest(`/herbs/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   deleteHerb: (id) => apiRequest(`/herbs/${id}`, { method: 'DELETE' }),
 
+  getHerbBatches: (herbId) => apiRequest(`/herbs/${herbId}/batches`),
+  createHerbBatch: (herbId, data) => apiRequest(`/herbs/${herbId}/batches`, { method: 'POST', body: JSON.stringify(data) }),
+  updateHerbBatch: (batchId, data) => apiRequest(`/herbs/batches/${batchId}`, { method: 'PUT', body: JSON.stringify(data) }),
+  getHerbTransactions: (herbId) => apiRequest(`/herbs/${herbId}/transactions`),
+  getInventoryTransactions: (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    return apiRequest(`/inventory/transactions${query ? '?' + query : ''}`);
+  },
+
   getFormulas: (params = {}) => {
     const query = new URLSearchParams(params).toString();
     return apiRequest(`/formulas${query ? '?' + query : ''}`);
@@ -55,6 +64,7 @@ const API = {
   getPrescription: (id) => apiRequest(`/prescriptions/${id}`),
   createPrescription: (data) => apiRequest('/prescriptions', { method: 'POST', body: JSON.stringify(data) }),
   updatePrescription: (id, data) => apiRequest(`/prescriptions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  getPrescriptionDispensing: (id) => apiRequest(`/prescriptions/${id}/dispensing`),
 
   getDecoctions: (params = {}) => {
     const query = new URLSearchParams(params).toString();
@@ -63,6 +73,7 @@ const API = {
   getDecoction: (id) => apiRequest(`/decoctions/${id}`),
   updateDecoction: (id, data) => apiRequest(`/decoctions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   updateDecoctionStatus: (id, data) => apiRequest(`/decoctions/${id}/status`, { method: 'PUT', body: JSON.stringify(data) }),
+  getDecoctionDispensing: (id) => apiRequest(`/decoctions/${id}/dispensing`),
 
   getFollowUps: (params = {}) => {
     const query = new URLSearchParams(params).toString();
@@ -72,9 +83,20 @@ const API = {
 
   getStatsSummary: () => apiRequest('/statistics/summary'),
   getHerbConsumption: () => apiRequest('/statistics/herb-consumption'),
+  getMonthRealConsumption: () => apiRequest('/statistics/herb-consumption'),
   getSymptoms: () => apiRequest('/statistics/symptoms'),
   getExpiringStock: () => apiRequest('/statistics/expiring-stock'),
   getLowStock: () => apiRequest('/statistics/low-stock'),
+  getBatchStockValue: async () => {
+    const result = await apiRequest('/statistics/batch-stock-value');
+    return (result && result.batches) ? result.batches : (Array.isArray(result) ? result : []);
+  },
+  getExpiringBatches: (days) => {
+    const query = days ? `?days=${days}` : '';
+    return apiRequest(`/statistics/expiring-batches${query}`);
+  },
+  getLowStockHerbs: () => apiRequest('/statistics/low-stock-herbs'),
+  getDispensingAbnormal: () => apiRequest('/statistics/dispensing-abnormal'),
   exportCSV: (type) => {
     window.open(`${API_BASE}/statistics/export?type=${type}`, '_blank');
   }
@@ -86,7 +108,7 @@ function showToast(message, type = 'success') {
   toast.className = `toast show ${type}`;
   setTimeout(() => {
     toast.className = 'toast';
-  }, 2500);
+  }, 3500);
 }
 
 function formatDate(dateStr) {
@@ -140,9 +162,36 @@ function isExpiringSoon(expiryDate) {
 }
 
 function getDaysRemaining(expiryDate) {
-  if (!expiryDate) return '-';
+  if (!expiryDate) return null;
   const expiry = new Date(expiryDate);
   const now = new Date();
-  const diffDays = Math.ceil((expiry - now) / (1000 * 60 * 60 * 24));
-  return diffDays;
+  return Math.ceil((expiry - now) / (1000 * 60 * 60 * 24));
+}
+
+function getBatchStatusText(status) {
+  const map = { 'active': '有效', 'inactive': '停用', 'exhausted': '已用完' };
+  return map[status] || status;
+}
+
+function getBatchStatusClass(status) {
+  if (status === 'active') return 'completed';
+  if (status === 'exhausted') return 'pending';
+  return 'warning';
+}
+
+function getTransactionTypeText(type) {
+  const map = {
+    'initial_migration': '初始迁移',
+    'inbound': '入库',
+    'dispense': '配药扣减',
+    'rollback': '退回回滚'
+  };
+  return map[type] || type;
+}
+
+function getTransactionTypeClass(type) {
+  if (type === 'inbound' || type === 'initial_migration') return 'completed';
+  if (type === 'dispense') return 'danger';
+  if (type === 'rollback') return 'info';
+  return '';
 }

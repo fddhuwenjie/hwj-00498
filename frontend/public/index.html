@@ -241,6 +241,8 @@
             <div class="export-buttons">
               <button class="btn" onclick="exportCSV('prescriptions')">导出处方CSV</button>
               <button class="btn" onclick="exportCSV('herbs')">导出药材CSV</button>
+              <button class="btn btn-primary" onclick="exportCSV('batch_stock')">📦 导出批次库存CSV</button>
+              <button class="btn btn-primary" onclick="exportCSV('inventory_transactions')">📒 导出库存流水CSV</button>
             </div>
           </div>
 
@@ -273,12 +275,26 @@
                 <p>库存总值</p>
               </div>
             </div>
+            <div class="stat-card warning">
+              <div class="stat-icon" style="background: #fff8e1;">⏰</div>
+              <div class="stat-info">
+                <h3 id="report-expiring-batches-count">0</h3>
+                <p>30天临期批次</p>
+              </div>
+            </div>
+            <div class="stat-card danger">
+              <div class="stat-icon" style="background: #ffebee;">⚠️</div>
+              <div class="stat-info">
+                <h3 id="report-low-stock-count">0</h3>
+                <p>库存不足药材</p>
+              </div>
+            </div>
           </div>
 
           <div class="dashboard-sections">
             <div class="section-card">
-              <h3>本月药材消耗排行</h3>
-              <div id="report-herb-consumption" class="ranking-list"></div>
+              <h3>本月药材真实消耗（配药扣减）</h3>
+              <div id="report-real-consumption" class="ranking-list"></div>
             </div>
             <div class="section-card">
               <h3>常见症状分布</h3>
@@ -288,7 +304,7 @@
 
           <div class="dashboard-sections">
             <div class="section-card full-width">
-              <h3>临期库存列表</h3>
+              <h3>批次库存价值 <small style="font-weight:normal;color:#888;font-size:13px;">总价值：<span id="report-batch-value-summary" style="color:#2c5244;font-weight:600;">¥0.00</span></small></h3>
               <div class="table-container">
                 <table class="data-table">
                   <thead>
@@ -296,13 +312,76 @@
                       <th>药材名称</th>
                       <th>批号</th>
                       <th>供应商</th>
-                      <th>库存(g)</th>
-                      <th>单价(¥)</th>
+                      <th>剩余/入库(g)</th>
+                      <th>单价</th>
+                      <th>批次价值</th>
+                      <th>有效期</th>
+                      <th>状态</th>
+                    </tr>
+                  </thead>
+                  <tbody id="report-batch-value-table"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="dashboard-sections">
+            <div class="section-card full-width">
+              <h3>30天内临期批次</h3>
+              <div class="table-container">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>药材名称</th>
+                      <th>批号</th>
+                      <th>供应商</th>
+                      <th>剩余克数</th>
+                      <th>单价</th>
                       <th>有效期</th>
                       <th>剩余天数</th>
                     </tr>
                   </thead>
-                  <tbody id="report-expiring-table"></tbody>
+                  <tbody id="report-expiring-batches-table"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="dashboard-sections">
+            <div class="section-card">
+              <h3>库存不足药材</h3>
+              <div class="table-container">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>药材名称</th>
+                      <th>总库存</th>
+                      <th>阈值</th>
+                      <th>批次数</th>
+                      <th>最低单价</th>
+                      <th>状态</th>
+                    </tr>
+                  </thead>
+                  <tbody id="report-low-stock-table"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="section-card">
+              <h3>配药异常记录 <small style="font-weight:normal;color:#888;font-size:13px;">共 <span id="report-abnormal-count" style="color:#2c5244;font-weight:600;">0</span> 条</small></h3>
+              <div class="table-container">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>处方</th>
+                      <th>煎煮</th>
+                      <th>药材</th>
+                      <th>异常类型</th>
+                      <th>操作人</th>
+                      <th>时间</th>
+                      <th>备注</th>
+                    </tr>
+                  </thead>
+                  <tbody id="report-abnormal-table"></tbody>
                 </table>
               </div>
             </div>
