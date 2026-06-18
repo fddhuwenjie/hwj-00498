@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>中药方剂与煎煮管理系统</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="app-container">
+    <aside class="sidebar">
+      <div class="logo">
+        <h1>中药管理系统</h1>
+        <p>TCM Prescription System</p>
+      </div>
+      <nav class="nav-menu">
+        <div class="nav-item active" data-page="dashboard">
+          <span class="nav-icon">📊</span>
+          <span>统计概览</span>
+        </div>
+        <div class="nav-item" data-page="herbs">
+          <span class="nav-icon">🌿</span>
+          <span>药材库</span>
+        </div>
+        <div class="nav-item" data-page="formulas">
+          <span class="nav-icon">📜</span>
+          <span>方剂管理</span>
+        </div>
+        <div class="nav-item" data-page="prescriptions">
+          <span class="nav-icon">📋</span>
+          <span>处方开具</span>
+        </div>
+        <div class="nav-item" data-page="decoctions">
+          <span class="nav-icon">🔥</span>
+          <span>煎煮记录</span>
+        </div>
+        <div class="nav-item" data-page="patients">
+          <span class="nav-icon">👤</span>
+          <span>复诊跟踪</span>
+        </div>
+        <div class="nav-item" data-page="reports">
+          <span class="nav-icon">📈</span>
+          <span>统计报表</span>
+        </div>
+      </nav>
+    </aside>
+
+    <main class="main-content">
+      <header class="top-bar">
+        <h2 id="page-title">统计概览</h2>
+        <div class="user-info">
+          <span class="user-avatar">👨‍⚕️</span>
+          <span>管理员</span>
+        </div>
+      </header>
+
+      <div class="content-area">
+        <div id="page-dashboard" class="page active">
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-icon" style="background: #e8f5e9;">📋</div>
+              <div class="stat-info">
+                <h3 id="stat-month-prescriptions">0</h3>
+                <p>本月处方数</p>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon" style="background: #fff3e0;">⏱️</div>
+              <div class="stat-info">
+                <h3 id="stat-completion-rate">0%</h3>
+                <p>处方完成率</p>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon" style="background: #e3f2fd;">👥</div>
+              <div class="stat-info">
+                <h3 id="stat-total-patients">0</h3>
+                <p>患者总数</p>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon" style="background: #fce4ec;">💰</div>
+              <div class="stat-info">
+                <h3 id="stat-month-revenue">¥0</h3>
+                <p>本月营收</p>
+              </div>
+            </div>
+            <div class="stat-card warning">
+              <div class="stat-icon" style="background: #fff8e1;">⚠️</div>
+              <div class="stat-info">
+                <h3 id="stat-low-stock">0</h3>
+                <p>库存预警</p>
+              </div>
+            </div>
+            <div class="stat-card danger">
+              <div class="stat-icon" style="background: #ffebee;">⏰</div>
+              <div class="stat-info">
+                <h3 id="stat-expiring">0</h3>
+                <p>临期药材</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="dashboard-sections">
+            <div class="section-card">
+              <h3>药材消耗排行</h3>
+              <div id="herb-consumption-list" class="ranking-list"></div>
+            </div>
+            <div class="section-card">
+              <h3>常见症状分布</h3>
+              <div id="symptom-distribution" class="symptom-list"></div>
+            </div>
+          </div>
+
+          <div class="dashboard-sections">
+            <div class="section-card">
+              <h3>临期库存提醒</h3>
+              <div id="expiring-stock-list" class="stock-alert-list"></div>
+            </div>
+            <div class="section-card">
+              <h3>库存不足提醒</h3>
+              <div id="low-stock-list" class="stock-alert-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <div id="page-herbs" class="page">
+          <div class="page-toolbar">
+            <div class="toolbar-left">
+              <input type="text" id="herb-search" placeholder="搜索药材名称、别名、功效..." class="search-input">
+              <label class="filter-checkbox">
+                <input type="checkbox" id="herb-filter-low-stock"> 仅显示库存不足
+              </label>
+              <label class="filter-checkbox">
+                <input type="checkbox" id="herb-filter-expiring"> 仅显示临期
+              </label>
+            </div>
+            <button class="btn btn-primary" onclick="openHerbModal()">+ 新增药材</button>
+          </div>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>名称</th>
+                  <th>别名</th>
+                  <th>性味</th>
+                  <th>功效</th>
+                  <th>常用剂量</th>
+                  <th>库存(g)</th>
+                  <th>单价(¥)</th>
+                  <th>有效期</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="herbs-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="page-formulas" class="page">
+          <div class="page-toolbar">
+            <div class="toolbar-left">
+              <input type="text" id="formula-search" placeholder="搜索方剂名称、症状..." class="search-input">
+              <input type="text" id="formula-herb-search" placeholder="按药材搜索..." class="search-input small">
+            </div>
+            <button class="btn btn-primary" onclick="openFormulaModal()">+ 新增方剂</button>
+          </div>
+          <div class="formula-grid" id="formula-grid"></div>
+        </div>
+
+        <div id="page-prescriptions" class="page">
+          <div class="page-toolbar">
+            <div class="toolbar-left">
+              <select id="prescription-status-filter" class="select-input">
+                <option value="">全部状态</option>
+                <option value="pending">待处理</option>
+                <option value="completed">已完成</option>
+              </select>
+            </div>
+            <button class="btn btn-primary" onclick="openPrescriptionModal()">+ 开具处方</button>
+          </div>
+          <div class="table-container">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>处方编号</th>
+                  <th>患者姓名</th>
+                  <th>年龄</th>
+                  <th>诊断</th>
+                  <th>方剂</th>
+                  <th>总剂量(g)</th>
+                  <th>费用(¥)</th>
+                  <th>煎煮状态</th>
+                  <th>开具时间</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody id="prescriptions-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="page-decoctions" class="page">
+          <div class="page-toolbar">
+            <div class="toolbar-left">
+              <select id="decoction-status-filter" class="select-input">
+                <option value="">全部状态</option>
+                <option value="pending_material">待配药</option>
+                <option value="pending_decoction">待煎煮</option>
+                <option value="boiling">煎煮中</option>
+                <option value="completed">已完成</option>
+                <option value="picked">已领取</option>
+              </select>
+            </div>
+          </div>
+          <div class="decoction-status-bar">
+            <div class="status-tab active" data-status="">全部</div>
+            <div class="status-tab" data-status="pending_material">待配药</div>
+            <div class="status-tab" data-status="pending_decoction">待煎煮</div>
+            <div class="status-tab" data-status="boiling">煎煮中</div>
+            <div class="status-tab" data-status="completed">已完成</div>
+            <div class="status-tab" data-status="picked">已领取</div>
+          </div>
+          <div class="decoction-cards" id="decoction-cards"></div>
+        </div>
+
+        <div id="page-patients" class="page">
+          <div class="page-toolbar">
+            <div class="toolbar-left">
+              <input type="text" id="patient-search" placeholder="搜索患者姓名、电话..." class="search-input">
+            </div>
+            <button class="btn btn-primary" onclick="openPatientModal()">+ 新增患者</button>
+          </div>
+          <div class="patients-grid" id="patients-grid"></div>
+        </div>
+
+        <div id="page-reports" class="page">
+          <div class="page-toolbar">
+            <h3>数据报表</h3>
+            <div class="export-buttons">
+              <button class="btn" onclick="exportCSV('prescriptions')">导出处方CSV</button>
+              <button class="btn" onclick="exportCSV('herbs')">导出药材CSV</button>
+            </div>
+          </div>
+
+          <div class="stats-grid">
+            <div class="stat-card">
+              <div class="stat-icon" style="background: #e8f5e9;">📋</div>
+              <div class="stat-info">
+                <h3 id="report-month-prescriptions">0</h3>
+                <p>本月处方数</p>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon" style="background: #e3f2fd;">📊</div>
+              <div class="stat-info">
+                <h3 id="report-total-prescriptions">0</h3>
+                <p>累计处方数</p>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon" style="background: #fff3e0;">✅</div>
+              <div class="stat-info">
+                <h3 id="report-completion-rate">0%</h3>
+                <p>处方完成率</p>
+              </div>
+            </div>
+            <div class="stat-card">
+              <div class="stat-icon" style="background: #f3e5f5;">💰</div>
+              <div class="stat-info">
+                <h3 id="report-stock-value">¥0</h3>
+                <p>库存总值</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="dashboard-sections">
+            <div class="section-card">
+              <h3>本月药材消耗排行</h3>
+              <div id="report-herb-consumption" class="ranking-list"></div>
+            </div>
+            <div class="section-card">
+              <h3>常见症状分布</h3>
+              <div id="report-symptoms" class="symptom-list"></div>
+            </div>
+          </div>
+
+          <div class="dashboard-sections">
+            <div class="section-card full-width">
+              <h3>临期库存列表</h3>
+              <div class="table-container">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>药材名称</th>
+                      <th>批号</th>
+                      <th>供应商</th>
+                      <th>库存(g)</th>
+                      <th>单价(¥)</th>
+                      <th>有效期</th>
+                      <th>剩余天数</th>
+                    </tr>
+                  </thead>
+                  <tbody id="report-expiring-table"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="modal" class="modal">
+    <div class="modal-content" id="modal-content">
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="js/api.js"></script>
+  <script src="js/dashboard.js"></script>
+  <script src="js/herbs.js"></script>
+  <script src="js/formulas.js"></script>
+  <script src="js/prescriptions.js"></script>
+  <script src="js/decoctions.js"></script>
+  <script src="js/patients.js"></script>
+  <script src="js/reports.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
