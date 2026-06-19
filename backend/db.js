@@ -183,6 +183,21 @@ function initDatabase() {
   `);
 }
 
+function migratePrescriptionCancelFields() {
+  const columns = db.prepare("PRAGMA table_info(prescriptions)").all();
+  const colNames = columns.map(c => c.name);
+  
+  if (!colNames.includes('cancelled_at')) {
+    db.prepare("ALTER TABLE prescriptions ADD COLUMN cancelled_at TEXT");
+  }
+  if (!colNames.includes('cancelled_operator')) {
+    db.prepare("ALTER TABLE prescriptions ADD COLUMN cancelled_operator TEXT");
+  }
+  if (!colNames.includes('cancel_reason')) {
+    db.prepare("ALTER TABLE prescriptions ADD COLUMN cancel_reason TEXT");
+  }
+}
+
 function migrateBatchData() {
   const tableCheck = db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='herb_batches'").get();
   if (!tableCheck) return;
@@ -233,4 +248,4 @@ function migrateBatchData() {
   console.log(`批次数据迁移完成，共迁移 ${herbs.length} 味药材的默认批次`);
 }
 
-module.exports = { db, initDatabase, migrateBatchData };
+module.exports = { db, initDatabase, migrateBatchData, migratePrescriptionCancelFields };

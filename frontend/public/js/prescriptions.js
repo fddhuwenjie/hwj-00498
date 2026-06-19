@@ -50,12 +50,24 @@ async function viewPrescription(id) {
   try {
     const prescription = await API.getPrescription(id);
     
+    const dispensing = prescription.dispensing || [];
+    const activeDispensing = dispensing.filter(d => d.rollback_flag === 0);
+    const rolledBackDispensing = dispensing.filter(d => d.rollback_flag === 1);
+    
     const content = `
       <div class="modal-header">
         <h3>处方详情 #${prescription.id}</h3>
         <span class="modal-close" onclick="closeModal()">&times;</span>
       </div>
       <div class="modal-body">
+        ${prescription.status === 'cancelled' ? `
+        <div class="prescription-detail-section" style="background:#ffebee;border-radius:8px;padding:16px;border-left:4px solid #f44336;">
+          <h4 style="color:#c62828;">❌ 处方已取消</h4>
+          <div class="prescription-detail-row"><span class="label">取消时间:</span><span class="value">${formatDateTime(prescription.cancelled_at)}</span></div>
+          <div class="prescription-detail-row"><span class="label">操作人:</span><span class="value">${prescription.cancelled_operator || '-'}</span></div>
+          ${prescription.cancel_reason ? `<div class="prescription-detail-row"><span class="label">取消原因:</span><span class="value">${prescription.cancel_reason}</span></div>` : ''}
+        </div>` : ''}
+        
         <div class="prescription-detail-section">
           <h4>患者信息</h4>
           <div class="form-row">
@@ -69,6 +81,7 @@ async function viewPrescription(id) {
           <h4>诊断信息</h4>
           <div class="prescription-detail-row"><span class="label">主诉:</span><span class="value">${prescription.chief_complaint || '-'}</span></div>
           <div class="prescription-detail-row"><span class="label">诊断:</span><span class="value">${prescription.diagnosis || '-'}</span></div>
+          <div class="prescription-detail-row"><span class="label">状态:</span><span class="value"><span class="status-badge ${getStatusClass(prescription.status)}">${getStatusText(prescription.status)}</span></span></div>
           ${prescription.formula_name ? `<div class="prescription-detail-row"><span class="label">方剂:</span><span class="value">${prescription.formula_name}</span></div>` : ''}
         </div>
         <div class="prescription-detail-section">
@@ -102,6 +115,48 @@ async function viewPrescription(id) {
             </tfoot>
           </table>
         </div>
+        
+        ${activeDispensing.length > 0 ? `
+        <div class="prescription-detail-section" style="background:#e8f5e9;border-radius:8px;padding:16px;border-left:4px solid #4caf50;">
+          <h4 style="color:#2e7d32;">✅ 有效配药批次明细</h4>
+          <table class="data-table" style="margin-top:8px;">
+            <thead>
+              <tr><th>药材</th><th>批号</th><th>扣减克数</th><th>单价</th><th>操作人</th><th>操作时间</th></tr>
+            </thead>
+            <tbody>
+              ${activeDispensing.map(pd => `<tr>
+                <td>${pd.herb_name}</td>
+                <td><code>${pd.batch_no}</code></td>
+                <td>${pd.deducted_grams}g</td>
+                <td>¥${pd.unit_price}/g</td>
+                <td>${pd.operator || '-'}</td>
+                <td>${formatDateTime(pd.operated_at)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        ` : ''}
+
+        ${rolledBackDispensing.length > 0 ? `
+        <div class="prescription-detail-section" style="background:#fff3e0;border-radius:8px;padding:16px;border-left:4px solid #ff9800;">
+          <h4 style="color:#e65100;">🔄 已回滚配药记录</h4>
+          <table class="data-table" style="margin-top:8px;">
+            <thead>
+              <tr><th>药材</th><th>批号</th><th>原扣减克数</th><th>回滚操作人</th><th>回滚时间</th></tr>
+            </thead>
+            <tbody>
+              ${rolledBackDispensing.map(pd => `<tr>
+                <td>${pd.herb_name}</td>
+                <td><code>${pd.batch_no}</code></td>
+                <td>${pd.deducted_grams}g</td>
+                <td>${pd.rollback_operator || '-'}</td>
+                <td>${formatDateTime(pd.rollback_at)}</td>
+              </tr>`).join('')}
+            </tbody>
+          </table>
+        </div>
+        ` : ''}
+        
         ${prescription.decoction_method ? `
         <div class="prescription-detail-section">
           <h4>煎煮方法</h4>
@@ -120,6 +175,9 @@ async function viewPrescription(id) {
       <div class="modal-footer">
         <button class="btn" onclick="closeModal()">关闭</button>
         <button class="btn" onclick="copyPrescription(${prescription.id})">复制处方</button>
+        ${prescription.status !== 'cancelled' && prescription.status !== 'completed' ? `
+          <button class="btn btn-danger" onclick="cancelPrescription(${prescription.id})">取消处方</button>
+        ` : ''}
         <button class="btn btn-primary" onclick="viewDecoctionByPrescription(${prescription.id})">查看煎煮</button>
       </div>
     `;
@@ -127,6 +185,39 @@ async function viewPrescription(id) {
     openModal(content);
   } catch (error) {
     showToast('加载处方详情失败', 'error');
+  }
+}
+
+async function cancelPrescription(id) {
+  if (!confirm('确定要取消该处方吗？取消后将不可恢复。\n如果处方已配药，库存将自动回滚。')) return;
+  
+  const operator = prompt('请输入操作人姓名:', '');
+  if (operator === null) return;
+  if (!operator.trim()) {
+    showToast('请输入操作人姓名', 'warning');
+    return;
+  }
+  
+  const reason = prompt('请输入取消原因(可选):', '');
+  if (reason === null) return;
+  
+  try {
+    const result = await API.cancelPrescription(id, { 
+      operator: operator.trim(), 
+      reason: reason.trim() || null 
+    });
+    
+    let msg = result.message || '处方取消成功';
+    if (result.rolled_back_count > 0) {
+      msg += `，共回滚 ${result.rolled_back_count} 条配药记录`;
+    }
+    showToast(msg, 'success');
+    
+    closeModal();
+    loadPrescriptions();
+    if (currentPage === 'dashboard') loadDashboard();
+  } catch (error) {
+    showToast(error.message || '取消失败', 'error');
   }
 }
 

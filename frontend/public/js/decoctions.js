@@ -77,6 +77,9 @@ function renderDecoctionCards(decoctions) {
 }
 
 function renderActionButton(d) {
+  if (d.status === 'cancelled') {
+    return '';
+  }
   switch(d.status) {
     case 'pending_material':
       return `<button class="btn btn-sm btn-primary" onclick="updateDecoctionStatus(${d.id}, 'pending_decoction')">配药完成</button>`;
@@ -119,6 +122,13 @@ async function viewDecoctionDetail(id) {
           <div class="prescription-detail-row"><span class="label">诊断:</span><span class="value">${decoction.diagnosis || '-'}</span></div>
           <div class="prescription-detail-row"><span class="label">状态:</span><span class="value"><span class="status-badge ${getStatusClass(decoction.status)}">${getStatusText(decoction.status)}</span></span></div>
         </div>
+
+        ${decoction.status === 'cancelled' ? `
+        <div class="prescription-detail-section" style="background:#ffebee;border-radius:8px;padding:16px;border-left:4px solid #f44336;">
+          <h4 style="color:#c62828;">❌ 处方已取消</h4>
+          <p style="color:#555;">该处方已被取消，相关库存已回滚（如有配药）。</p>
+        </div>
+        ` : ''}
 
         ${stockWarnings.length > 0 && decoction.status === 'pending_material' ? `
         <div class="prescription-detail-section" style="background:#ffebee;border-radius:8px;padding:16px;border-left:4px solid #f44336;">
@@ -235,7 +245,7 @@ async function viewDecoctionDetail(id) {
       </div>
       <div class="modal-footer">
         <button class="btn" onclick="closeModal()">关闭</button>
-        ${decoction.status !== 'picked' ? `
+        ${decoction.status !== 'picked' && decoction.status !== 'cancelled' ? `
           <button class="btn" onclick="closeModal(); editDecoction(${decoction.id})">编辑</button>
           ${renderActionButton(decoction).replace(/onclick="/g, 'onclick="closeModal(); ')}
         ` : ''}

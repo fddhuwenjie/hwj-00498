@@ -1,6 +1,6 @@
 const express = require('express');
 const cors = require('cors');
-const { db, initDatabase, migrateBatchData } = require('./db');
+const { db, initDatabase, migrateBatchData, migratePrescriptionCancelFields } = require('./db');
 const { seedDatabase } = require('./seed');
 
 const app = express();
@@ -13,6 +13,7 @@ app.use(express.urlencoded({ extended: true }));
 initDatabase();
 seedDatabase();
 migrateBatchData();
+migratePrescriptionCancelFields();
 
 function getHerbAggregatedStock(herbId) {
   return db.prepare(`
@@ -494,6 +495,16 @@ app.get('/api/prescriptions/:id', (req, res) => {
   }));
   prescription.stock_estimate = stockEstimate;
   prescription.can_dispense = stockEstimate.every(s => s.shortage === 0);
+
+  const dispensing = db.prepare(`
+    SELECT pd.*, h.name as herb_name
+    FROM prescription_dispensing pd
+    JOIN herbs h ON pd.herb_id = h.id
+    WHERE pd.prescription_id = ?
+    ORDER BY pd.id
+  `).all(req.params.id);
+  
+  prescription.dispensing = dispensing;
   
   res.json(prescription);
 });
@@ -582,6 +593,102 @@ app.put('/api/prescriptions/:id', (req, res) => {
   transaction();
   const prescription = db.prepare('SELECT * FROM prescriptions WHERE id = ?').get(req.params.id);
   res.json(prescription);
+});
+
+app.post('/api/prescriptions/:id/cancel', (req, res) => {
+  const { operator, reason } = req.body;
+  const prescriptionId = req.params.id;
+
+  const prescription = db.prepare('SELECT * FROM prescriptions WHERE id = ?').get(prescriptionId);
+  if (!prescription) {
+    return res.status(404).json({ error: '处方不存在' });
+  }
+
+  if (prescription.status === 'cancelled') {
+    return res.status(400).json({ error: '处方已取消，不得重复取消' });
+  }
+
+  const decoction = db.prepare('SELECT * FROM decoctions WHERE prescription_id = ?').get(prescriptionId);
+  if (!decoction) {
+    return res.status(404).json({ error: '关联煎煮记录不存在' });
+  }
+
+  if (decoction.status === 'picked' || decoction.status === 'completed') {
+    return res.status(400).json({ error: '煎煮已完成或已领取的处方不能取消' });
+  }
+
+  const activeDispensing = db.prepare(`
+    SELECT * FROM prescription_dispensing 
+    WHERE prescription_id = ? AND decoction_id = ? AND rollback_flag = 0
+  `).all(prescriptionId, decoction.id);
+
+  const now = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const op = operator || '系统';
+
+  const tx = db.transaction(() => {
+    let rolledBackCount = 0;
+
+    if (activeDispensing.length > 0) {
+      const rollbackDispensing = db.prepare(`
+        UPDATE prescription_dispensing 
+        SET rollback_flag = 1, rollback_at = ?, rollback_operator = ?
+        WHERE id = ?
+      `);
+
+      const restoreBatch = db.prepare(`
+        UPDATE herb_batches SET remaining_grams = remaining_grams + ? WHERE id = ?
+      `);
+
+      const insertRollbackTransaction = db.prepare(`
+        INSERT INTO inventory_transactions (herb_id, herb_batch_id, transaction_type, change_grams, remaining_grams, prescription_id, decoction_id, dispensing_id, operator, notes)
+        VALUES (?, ?, 'rollback', ?, ?, ?, ?, ?, ?, '处方取消-库存回滚')
+      `);
+
+      for (const pd of activeDispensing) {
+        rollbackDispensing.run(now, op, pd.id);
+        restoreBatch.run(pd.deducted_grams, pd.herb_batch_id);
+
+        const batchAfter = db.prepare('SELECT remaining_grams FROM herb_batches WHERE id = ?').get(pd.herb_batch_id);
+
+        insertRollbackTransaction.run(
+          pd.herb_id,
+          pd.herb_batch_id,
+          pd.deducted_grams,
+          batchAfter.remaining_grams,
+          prescriptionId,
+          decoction.id,
+          pd.id,
+          op
+        );
+
+        rolledBackCount++;
+      }
+    }
+
+    db.prepare(`
+      UPDATE prescriptions 
+      SET status = 'cancelled', cancelled_at = ?, cancelled_operator = ?, cancel_reason = ?
+      WHERE id = ?
+    `).run(now, op, reason || null, prescriptionId);
+
+    db.prepare(`
+      UPDATE decoctions SET status = 'cancelled' WHERE id = ?
+    `).run(decoction.id);
+
+    return rolledBackCount;
+  });
+
+  const rolledBackCount = tx();
+
+  const updatedPrescription = db.prepare('SELECT * FROM prescriptions WHERE id = ?').get(prescriptionId);
+  const updatedDecoction = db.prepare('SELECT * FROM decoctions WHERE id = ?').get(decoction.id);
+
+  res.json({
+    message: rolledBackCount > 0 ? '处方已取消，库存已回滚' : '处方已取消',
+    prescription: updatedPrescription,
+    decoction: updatedDecoction,
+    rolled_back_count: rolledBackCount
+  });
 });
 
 // ============ 配药明细 ============
@@ -744,6 +851,10 @@ app.put('/api/decoctions/:id/status', (req, res) => {
   const current = db.prepare('SELECT * FROM decoctions WHERE id = ?').get(req.params.id);
   
   if (!current) return res.status(404).json({ error: '煎煮记录不存在' });
+
+  if (current.status === 'cancelled') {
+    return res.status(400).json({ error: '该处方已取消，无法进行操作' });
+  }
 
   if (current.status === status) {
     return res.json({ message: '状态未改变', decoction: current });

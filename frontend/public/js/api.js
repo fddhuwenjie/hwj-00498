@@ -65,6 +65,7 @@ const API = {
   createPrescription: (data) => apiRequest('/prescriptions', { method: 'POST', body: JSON.stringify(data) }),
   updatePrescription: (id, data) => apiRequest(`/prescriptions/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
   getPrescriptionDispensing: (id) => apiRequest(`/prescriptions/${id}/dispensing`),
+  cancelPrescription: (id, data) => apiRequest(`/prescriptions/${id}/cancel`, { method: 'POST', body: JSON.stringify(data) }),
 
   getDecoctions: (params = {}) => {
     const query = new URLSearchParams(params).toString();
@@ -133,6 +134,7 @@ function getStatusText(status) {
   const statusMap = {
     'pending': '待处理',
     'completed': '已完成',
+    'cancelled': '已取消',
     'pending_material': '待配药',
     'pending_decoction': '待煎煮',
     'boiling': '煎煮中',
@@ -145,6 +147,7 @@ function getStatusClass(status) {
   const classMap = {
     'pending': 'pending',
     'completed': 'completed',
+    'cancelled': 'cancelled',
     'pending_material': 'warning',
     'pending_decoction': 'info',
     'boiling': 'boiling',
